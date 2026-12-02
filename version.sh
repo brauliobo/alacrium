@@ -37,7 +37,7 @@ if [ -d "$HOME/depot_tools" ]; then
   export PATH="$HOME/depot_tools:$PATH"
 fi
 
-ALACRIUM_VER="158.0.8127.36"
+ALACRIUM_VER="158.0.8127.107"
 
 export ALACRIUM_VER &&
 
