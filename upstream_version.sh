@@ -37,7 +37,7 @@ if [ -d "$HOME/depot_tools" ]; then
   export PATH="$HOME/depot_tools:$PATH"
 fi
 
-CR_VER="158.0.8127.107"
+CR_VER="159.0.8154.58"
 
 export CR_VER &&
 

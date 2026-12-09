@@ -123,7 +123,7 @@ index 080e9b0e43c70..985089e9c1caf 100644
 --- a/chrome/browser/profiles/profile_io_data.cc
 +++ b/chrome/browser/profiles/profile_io_data.cc
 @@ -14,6 +14,7 @@
- #include "components/dom_distiller/core/url_constants.h"
+ #include "components/web_distiller/core/url_constants.h"
  #include "extensions/buildflags/buildflags.h"
  #include "net/net_buildflags.h"
 +#include "services/network/public/cpp/features.h"
@@ -1285,10 +1285,23 @@ index 92f7d50e82808..b6a2656975adb 100644
    net::HttpAuthCache* http_auth_cache =
        url_request_context_->http_transaction_factory()
            ->GetSession()
-@@ -2628,6 +2640,7 @@ void NetworkContext::AddAuthCacheEntry(
+@@ -2628,19 +2640,20 @@ void NetworkContext::AddAuthCacheEntry(
                         net::HttpAuth::StringToScheme(challenge.scheme),
                         network_anonymization_key, challenge.challenge,
                         credentials, challenge.path);
+   // Isolated throttling sessions (including retired ones) have their own
+   // auth caches; propagate browser-pushed credentials so throttled requests
+   // don't re-prompt.
+   for (const scoped_refptr<IsolatedSession>& session :
+        GetAllIsolatedSessions()) {
+     session->session->http_auth_cache()->Add(
+         challenge.challenger,
+         challenge.is_proxy ? net::HttpAuth::AUTH_PROXY
+                            : net::HttpAuth::AUTH_SERVER,
+         challenge.realm, net::HttpAuth::StringToScheme(challenge.scheme),
+         network_anonymization_key, challenge.challenge, credentials,
+         challenge.path);
+   }
 +  }
    std::move(callback).Run();
  }
@@ -1310,9 +1323,10 @@ diff --git a/services/network/network_context_unittest.cc b/services/network/net
 index 2294ebc5d7bcc..66ea8b91ff6d6 100644
 --- a/services/network/network_context_unittest.cc
 +++ b/services/network/network_context_unittest.cc
-@@ -202,6 +202,10 @@
+@@ -202,7 +202,11 @@
  #include "url/scheme_host_port.h"
  #include "url/url_constants.h"
+ #include "url/url_util.h"
  
 +#if !BUILDFLAG(DISABLE_FTP_SUPPORT)
 +#include "net/ftp/ftp_auth_cache.h"
@@ -1539,7 +1553,7 @@ index 3ccc9c3fdc66a..20fba35991591 100644
    if (loading_main_document_from_mhtml_archive_ && state_ < kCommitted) {
      // The browser process should block any navigation to an MHTML archive
      // inside iframes. See NavigationRequest::OnResponseStarted().
-@@ -1585,6 +1593,17 @@ DocumentPolicy::ParsedDocumentPolicy DocumentLoader::CreateDocumentPolicy() {
+@@ -1585,10 +1593,21 @@ DocumentPolicy::ParsedDocumentPolicy DocumentLoader::CreateDocumentPolicy() {
  void DocumentLoader::HandleResponse() {
    DCHECK(frame_);
  
@@ -1554,9 +1568,13 @@ index 3ccc9c3fdc66a..20fba35991591 100644
 +      response_.SetMimeType(AtomicString("text/html"));
 +    }
 +  }
-   if (response_.IsHTTP() &&
+   // Non-2xx HTTP responses in <object> frames are intercepted by browser-side
+   // navigation to render fallback content. Static data commits (e.g.
+   // javascript: URLs after document.open(), MHTML subframes, or synthetic test
+   // responses) can have an HTTP(S) URL with status code 0 without going through
+   // browser-side HTTP response handling.
+   if (!is_static_data_ && response_.IsHTTP() &&
        !network::IsSuccessfulStatus(response_.HttpStatusCode())) {
-     DCHECK(!IsA<HTMLObjectElement>(frame_->Owner()));
 diff --git a/third_party/blink/renderer/core/loader/document_loader.h b/third_party/blink/renderer/core/loader/document_loader.h
 index ee90152234391..84d438a503657 100644
 --- a/third_party/blink/renderer/core/loader/document_loader.h
